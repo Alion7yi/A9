@@ -87,32 +87,63 @@ import kotlinx.coroutines.withContext
 import java.util.Date
 import kotlin.math.roundToInt
 import android.view.KeyEvent as AKey
+import android.content.SharedPreferences
+import android.widget.Toast
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.util.Date
 
-// ───────────── تنظیمات ظاهری ─────────────
-val LocalDark = compositionLocalOf { false }
-val Ink: Color
-    @Composable get() = if (LocalDark.current) Color.White else Color(0xFF1F3A5F)
-val LocalFont = compositionLocalOf<FontFamily> { FontFamily.Default }
-const val LIVE_PREVIEW = false   // false = به‌جای پخش زنده، انیمیشن لوپ نشان بده
-const val PREVIEW_VOLUME = 0f                  // صدای پیش‌نمایش داخل کادر (۰ = بی‌صدا، ۱ = صدا)
-
-enum class Screen { Home, Apps }
-
+// ───────────── طرح جدید ─────────────
 val LocalU = compositionLocalOf { 1f }
 val Int.u: Dp
     @Composable get() = (this * LocalU.current).dp
 val Int.us: TextUnit
     @Composable get() = (this * LocalU.current).sp
+val LocalFont = compositionLocalOf<FontFamily> { FontFamily.Default }
+val LocalDk = compositionLocalOf { false }      // تم تیره (سیاه‌وسفید و نازک)
+val LocalWhite = compositionLocalOf { false }   // نوشته‌ی سفید (تم تیره یا پس‌زمینه‌ی تیره)
+val Ink: Color
+    @Composable get() = if (LocalWhite.current) Color.White else Color(0xFF1F3A5F)
 
-// ───────────── اجزای کوچک ─────────────
 @Composable
 fun T(
     text: String, size: Int, color: Color = Ink, weight: FontWeight = FontWeight.Normal,
-    modifier: Modifier = Modifier, align: TextAlign? = null, maxLines: Int = 1
-) = Text(
-    text, modifier = modifier, color = color, fontSize = size.us, fontWeight = weight,
-    fontFamily = LocalFont.current, textAlign = align, maxLines = maxLines, overflow = TextOverflow.Ellipsis
-)
+    modifier: Modifier = Modifier, align: TextAlign? = null, maxLines: Int = 1, shadow: Boolean = false
+) {
+    val w = if (LocalDk.current) (if (size >= 26) FontWeight.ExtraLight else FontWeight.Light) else weight
+    Text(
+        text, modifier = modifier, color = color, fontSize = size.us, fontWeight = w, fontFamily = LocalFont.current,
+        textAlign = align, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+        style = if (shadow) TextStyle(shadow = Shadow(Color(0x99000000), Offset(0f, 2f), 10f)) else TextStyle.Default
+    )
+}
 
 @Composable fun VS(h: Int) = Spacer(Modifier.height(h.u))
 @Composable fun HS(w: Int) = Spacer(Modifier.width(w.u))
@@ -122,457 +153,133 @@ fun Ico(res: Int, size: Int, tint: Color, modifier: Modifier = Modifier) =
     Image(painterResource(res), null, modifier.size(size.u), colorFilter = ColorFilter.tint(tint))
 
 @Composable
-fun Modifier.glass(radius: Int, alpha: Float): Modifier {
-    val s = RoundedCornerShape(radius.u)
-    val dk = LocalDark.current
-    return this.clip(s).background(Color.White.copy(if (dk) alpha * 0.45f else alpha))
-        .border(1.u, Color.White.copy(if (dk) 0.3f else 0.55f), s)
-}
-
-@Composable
 fun Modifier.tap(onClick: () -> Unit): Modifier =
     this.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
 
 @Composable
+private fun panelBg(f: Boolean): Color =
+    if (LocalDk.current) (if (f) Color(0xFF2A2A2D) else Color(0xFF1B1B1D)) else Color.White.copy(if (f) 0.6f else 0.28f)
+
+@Composable
+private fun panelBorder(f: Boolean): Color =
+    Color.White.copy(if (f) 1f else if (LocalDk.current) 0.3f else 0.55f)
+
+@Composable
 fun FocusCard(modifier: Modifier, radius: Int = 18, onClick: () -> Unit, content: @Composable BoxScope.(Boolean) -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.07f else 1f, label = "scale")
+    val scale by animateFloatAsState(if (focused) 1.06f else 1f, label = "s")
     val shape = RoundedCornerShape(radius.u)
-    val dk = LocalDark.current
     Box(
-        modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(shape)
-            .background(Color.White.copy(if (dk) (if (focused) 0.32f else 0.12f) else (if (focused) 0.6f else 0.28f)))
-            .border(if (focused) 3.u else 1.u, Color.White.copy(if (focused) 1f else (if (dk) 0.3f else 0.55f)), shape)
-            .onFocusChanged { focused = it.isFocused }
-            .tap(onClick),
+        modifier.graphicsLayer { scaleX = scale; scaleY = scale }.clip(shape)
+            .background(panelBg(focused)).border(if (focused) 2.u else 1.u, panelBorder(focused), shape)
+            .onFocusChanged { focused = it.isFocused }.tap(onClick),
         content = { content(focused) }
     )
 }
 
-// ───────────── ریشه ─────────────
 @Composable
-fun LauncherApp(resumed: Boolean, homeSignal: Int, reloadKey: Int) {
-    val appCtx = LocalContext.current
-    val font = remember { loadFont(appCtx) }
-    var dark by remember { mutableStateOf(false) }
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl, LocalFont provides font, LocalDark provides dark) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val sw = constraints.maxWidth
-            val sh = constraints.maxHeight
-            CompositionLocalProvider(LocalU provides maxWidth.value / 1280f) {
-                Launcher(sw, sh, resumed, homeSignal, reloadKey) { dark = it }
-            }
-        }
-    }
+private fun Pill(text: String, active: Boolean, fr: FocusRequester? = null, onClick: () -> Unit) {
+    val dk = LocalDk.current
+    var f by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(22.u)
+    val bg = if (active) (if (dk) Color(0xFF1B1B1D) else Color.White) else (if (dk) Color(0xFF1B1B1D) else Color(0x800E1C34))
+    val fg = if (active && !dk) Color(0xFF111111) else Color.White
+    Box(
+        Modifier.clip(shape).background(bg)
+            .then(if (fr != null) Modifier.focusRequester(fr) else Modifier)
+            .border(if (f) 2.u else 1.u, if (f || active) Color.White else Color.White.copy(0.35f), shape)
+            .onFocusChanged { f = it.isFocused }.tap(onClick).padding(horizontal = 22.u, vertical = 8.u)
+    ) { T(text, 14, fg, FontWeight.Medium) }
 }
 
 @Composable
-private fun Launcher(sw: Int, sh: Int, resumed: Boolean, homeSignal: Int, reloadKey: Int, onDark: (Boolean) -> Unit) {
-    val ctx = LocalContext.current
-    val density = LocalDensity.current
-    val uu = LocalU.current
-    val prefs = remember { ctx.getSharedPreferences("gplus", Context.MODE_PRIVATE) }
+private fun NavBtn(res: Int, thin: Int, selected: Boolean, onClick: () -> Unit) {
+    val dk = LocalDk.current
+    var f by remember { mutableStateOf(false) }
+    Box(
+        Modifier.size(44.u).clip(CircleShape)
+            .background(if (selected && !dk) Color(0xFF3D8BFF) else Color.Transparent)
+            .then(if (f || (selected && dk)) Modifier.border(if (f) 2.u else 1.u, Color.White, CircleShape) else Modifier)
+            .onFocusChanged { f = it.isFocused }.tap(onClick),
+        contentAlignment = Alignment.Center
+    ) { Ico(if (dk) thin else res, 24, Color.White) }
+}
 
-    var screen by remember { mutableStateOf(Screen.Home) }
-    var fullscreen by remember { mutableStateOf(false) }
-    var showPicker by remember { mutableStateOf(false) }
-    var showWalls by remember { mutableStateOf(false) }
-    var tunerBlocked by remember { mutableStateOf(false) }
-    var guessed by remember { mutableStateOf(false) }
-    var pinnedList by remember {
-        mutableStateOf<List<String>?>(prefs.getString("pinned", null)?.split(",")?.filter { it.isNotBlank() })
-    }
-    var status by remember { mutableStateOf("") }
-    var ping by remember { mutableIntStateOf(0) }
-    var overlayShown by remember { mutableStateOf(true) }
-    var tileRect by remember { mutableStateOf(Rect.Zero) }
-    var tileFocused by remember { mutableStateOf(false) }
-
-    val inputs = remember { mutableStateListOf<TvInput>() }
-    var inputId by remember { mutableStateOf<String?>(prefs.getString("input", null)) }
-    var channels by remember { mutableStateOf(emptyList<TvChannel>()) }
-    var channelsFor by remember { mutableStateOf<String?>(null) }
-    var chIdx by remember { mutableIntStateOf(0) }
-    var apps by remember { mutableStateOf(emptyList<AppEntry>()) }
-    var appsKey by remember { mutableIntStateOf(0) }
-    var weather by remember { mutableStateOf<Weather?>(null) }
-    var now by remember { mutableStateOf(Date()) }
-    var online by remember { mutableStateOf(true) }
-    val tileFr = remember { FocusRequester() }
-
-    val tvView = remember {
-        TvView(ctx).apply {
-            setZOrderMediaOverlay(true)
-            isFocusable = false
-            setCallback(object : TvView.TvInputCallback() {
-                override fun onVideoAvailable(id: String) { status = "" }
-                override fun onVideoUnavailable(id: String, reason: Int) {
-                    status = when (reason) {
-                        TvInputManager.VIDEO_UNAVAILABLE_REASON_TUNING,
-                        TvInputManager.VIDEO_UNAVAILABLE_REASON_BUFFERING -> ""
-                        TvInputManager.VIDEO_UNAVAILABLE_REASON_WEAK_SIGNAL -> "سیگنال ضعیف است"
-                        TvInputManager.VIDEO_UNAVAILABLE_REASON_AUDIO_ONLY -> "فقط صدا پخش می‌شود"
-                        else -> "سیگنال موجود نیست"
-                    }
-                }
-                override fun onConnectionFailed(id: String) { status = "اتصال به این ورودی ناموفق بود" }
-            })
-        }
-    }
-
-    fun selectInput(id: String) {
-        inputId = id
-        prefs.edit().putString("input", id).apply()
-        ping++
-    }
-    fun changeChannel(d: Int) {
-        if (channels.size > 1) {
-            chIdx = Math.floorMod(chIdx + d, channels.size)
-            prefs.edit().putInt("ch_$inputId", chIdx).apply()
-            ping++
-        }
-    }
-
-    // ورودی‌ها
-    LaunchedEffect(reloadKey, resumed) {
-        if (!resumed) return@LaunchedEffect
-        val list = withContext(Dispatchers.IO) { TvData.inputs(ctx) }
-        inputs.clear(); inputs.addAll(list)
-        if (inputId == null || list.none { it.id == inputId }) inputId = list.firstOrNull()?.id
-    }
-    // کانال‌های ورودی (فقط برای آنتن/تیونر)
-    LaunchedEffect(inputId, inputs.size, reloadKey) {
-        val inp = inputs.firstOrNull { it.id == inputId } ?: return@LaunchedEffect
-        if (inp.passthrough) {
-            channels = emptyList(); chIdx = 0; guessed = false
-        } else {
-            val real = withContext(Dispatchers.IO) { TvData.channels(ctx, inp.id) }
-            guessed = real.isEmpty()
-            val list = if (real.isEmpty()) guessedChannels() else real
-            channels = list
-            chIdx = prefs.getInt("ch_${inp.id}", 0).coerceIn(0, (list.size - 1).coerceAtLeast(0))
-        }
-        channelsFor = inp.id
-    }
-    // پخش
-    val videoActive = LIVE_PREVIEW && resumed && (fullscreen || screen == Screen.Home)
-    LaunchedEffect(videoActive, inputId, inputs.size, channels, channelsFor, chIdx) {
-        val inp = inputs.firstOrNull { it.id == inputId }
-        if (!videoActive || inp == null) { tvView.reset(); return@LaunchedEffect }
-        val uri: Uri? = if (inp.passthrough) {
-            TvContract.buildChannelUriForPassthroughInput(inp.id)
-        } else if (channelsFor != inp.id) {
-            return@LaunchedEffect
-        } else {
-            channels.getOrNull(chIdx)?.let { TvContract.buildChannelUri(it.id) }
-        }
-        if (uri == null) {
-            tunerBlocked = true
-            val hasPerm = ctx.checkSelfPermission("com.android.providers.tv.permission.READ_EPG_DATA") ==
-                PackageManager.PERMISSION_GRANTED
-            status = if (!hasPerm) "اجازه‌ی خواندن کانال‌ها داده نشده است"
-            else "این تلویزیون لیست کانال‌های آنتن را به برنامه‌های دیگر نمی‌دهد"
-            tvView.reset()
-        } else {
-            tunerBlocked = false
-            status = ""
-            tvView.tune(inp.id, uri)
-        }
-    }
-    LaunchedEffect(fullscreen) { tvView.setStreamVolume(if (fullscreen) 1f else PREVIEW_VOLUME) }
-
-    // برنامه‌ها
-    LaunchedEffect(appsKey) { apps = withContext(Dispatchers.IO) { loadApps(ctx) } }
-    DisposableEffect(Unit) {
-        val r = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, i: Intent) { appsKey++ }
-        }
-        val f = IntentFilter().apply {
-            addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED); addDataScheme("package")
-        }
-        ctx.registerReceiver(r, f)
-        onDispose { ctx.unregisterReceiver(r) }
-    }
-    // ساعت، شبکه، آب‌وهوا
-    LaunchedEffect(Unit) {
-        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        while (true) {
-            now = Date()
-            online = cm.activeNetworkInfo?.isConnected == true
-            delay(10_000)
-        }
-    }
-    LaunchedEffect(Unit) {
-        while (true) {
-            fetchWeather()?.let { weather = it }
-            delay(if (weather == null) 60_000L else 30 * 60_000L)
-        }
-    }
-    // نمایش موقت اطلاعات در تمام‌صفحه
-    LaunchedEffect(fullscreen, ping) {
-        overlayShown = true
-        if (fullscreen) { delay(4000); overlayShown = false }
-    }
-    // دکمه Home
-    LaunchedEffect(homeSignal) {
-        if (homeSignal > 0) { fullscreen = false; showPicker = false; showWalls = false; screen = Screen.Home }
-    }
-    LaunchedEffect(fullscreen, screen, showPicker, showWalls) {
-        if (!fullscreen && screen == Screen.Home && !showPicker && !showWalls) { delay(150); runCatching { tileFr.requestFocus() } }
-    }
-    BackHandler(enabled = showWalls || showPicker || fullscreen || screen != Screen.Home) {
-        when {
-            showWalls -> showWalls = false
-            showPicker -> showPicker = false
-            fullscreen -> fullscreen = false
-            else -> screen = Screen.Home
-        }
-    }
-
-    val popular = remember(apps, pinnedList) {
-        val byPkg = apps.associateBy { it.pkg }
-        val saved = pinnedList
-        if (saved != null) {
-            saved.mapNotNull { byPkg[it] }.take(9)
-        } else {
-            val pinned = PINNED.mapNotNull { byPkg[it] }.distinctBy { it.pkg }
-            (pinned + apps.filter { a -> pinned.none { it.pkg == a.pkg } }).take(9)
-        }
-    }
-    val liveApp = remember(apps) { findLiveApp(apps) }
-    fun togglePin(pkg: String) {
-        val cur = (pinnedList ?: popular.map { it.pkg }).toMutableList()
-        if (!cur.remove(pkg) && cur.size < 9) cur.add(pkg)
-        pinnedList = cur
-        prefs.edit().putString("pinned", cur.joinToString(",")).apply()
-    }
-    fun resetPins() {
-        pinnedList = null
-        prefs.edit().remove("pinned").apply()
-    }
-    fun openLive() {
-        if (!LIVE_PREVIEW) {
-            if (liveApp != null) launchApp(ctx, liveApp)
-            else Toast.makeText(ctx, "برنامه‌ی تلویزیون پیدا نشد", Toast.LENGTH_SHORT).show()
-        } else if (tunerBlocked && liveApp != null) launchApp(ctx, liveApp) else fullscreen = true
-    }
-    val walls = remember {
-        (listOf("bg") + (1..20).map { "bg_$it" }).mapNotNull { n ->
-            val id = findRes(ctx, "drawable", listOf(n))
-            if (id != 0) n to id else null
-        }
-    }
-    var wallName by remember { mutableStateOf<String?>(prefs.getString("wallpaper", null)) }
-    val bgId = when (wallName) {
-        "none" -> 0
-        else -> walls.firstOrNull { it.first == wallName }?.second
-            ?: walls.firstOrNull { it.first == "bg" }?.second
-            ?: walls.firstOrNull()?.second ?: 0
-    }
-    val darkBg = remember(bgId) { isDarkRes(ctx, bgId) }
-    LaunchedEffect(darkBg) { onDark(darkBg) }
-    LaunchedEffect(Unit) {
-        val missing = buildList {
-            if (walls.isEmpty()) add("پس‌زمینه (bg)")
-            if (findRes(ctx, "drawable", WEATHER_NAMES) == 0) add("عکس هوا (weather_bg)")
-            if (findRes(ctx, "font", DIPLOMAT_NAMES) == 0) add("فونت (diplomat)")
-        }
-        if (missing.isNotEmpty()) {
-            delay(1500)
-            Toast.makeText(ctx, "داخل برنامه پیدا نشد: " + missing.joinToString("، "), Toast.LENGTH_LONG).show()
-        }
-    }
-    val logoId = remember { ctx.resources.getIdentifier("logo", "drawable", ctx.packageName) }
-
-    Box(Modifier.fillMaxSize()) {
-        Background(bgId)
-
-        if (!fullscreen) {
-            when (screen) {
-                Screen.Home -> HomeScreen(
-                    now, online, weather, inputs, inputId, popular, logoId, tileFr, resumed,
-                    onPickInput = { if (LIVE_PREVIEW) showPicker = true },
-                    onTileBounds = { tileRect = it },
-                    onTileFocus = { tileFocused = it },
-                    onFullscreen = { openLive() },
-                    onApps = { screen = Screen.Apps },
-                    onSettings = { openSettings(ctx) },
-                    onSearch = { runCatching { ctx.startActivity(Intent(Intent.ACTION_ASSIST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
-                    onWallpaper = { showWalls = true },
-                    onLaunch = { launchApp(ctx, it) }
-                )
-                Screen.Apps -> AppsScreen(apps, popular.map { it.pkg }, { togglePin(it) }, { resetPins() }) { launchApp(ctx, it) }
-            }
-        }
-
-        // لایه‌ی ویدیو (یک TvView برای هر دو حالت کادر و تمام‌صفحه)
-        val showVideo = fullscreen || (LIVE_PREVIEW && screen == Screen.Home && tileRect.width > 0f)
-        val r = if (fullscreen) Rect(0f, 0f, sw.toFloat(), sh.toFloat()) else tileRect
-        val w = with(density) { r.width.toDp() }
-        val h = with(density) { r.height.toDp() }
-        val cornerPx = with(density) { (24 * uu).dp.toPx() }
+@Composable
+private fun Sidebar(modifier: Modifier, onSearch: () -> Unit, onSettings: () -> Unit, onHome: () -> Unit, onMenu: () -> Unit) {
+    val dk = LocalDk.current
+    val shape = RoundedCornerShape(32.u)
+    Column(
+        modifier.clip(shape).background(if (dk) Color(0xFF1B1B1D) else Color(0x730E1C34))
+            .border(1.u, Color.White.copy(if (dk) 0.3f else 0.25f), shape).padding(vertical = 12.u),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.u)
+    ) {
         Box(
-            Modifier
-                .align(AbsoluteAlignment.TopLeft)
-                .absoluteOffset { IntOffset(r.left.roundToInt(), r.top.roundToInt()) }
-                .size(if (showVideo) w else 0.dp, if (showVideo) h else 0.dp)
-        ) {
-            AndroidView(
-                factory = { tvView },
-                modifier = Modifier.fillMaxSize(),
-                update = { v ->
-                    val rad = if (fullscreen) 0f else cornerPx
-                    v.outlineProvider = object : ViewOutlineProvider() {
-                        override fun getOutline(view: View, outline: Outline) {
-                            outline.setRoundRect(0, 0, view.width, view.height, rad)
-                        }
-                    }
-                    v.clipToOutline = true
-                    v.invalidateOutline()
-                    v.visibility = if (showVideo) View.VISIBLE else View.INVISIBLE
-                }
-            )
-            if (showVideo) {
-                val cur = inputs.firstOrNull { it.id == inputId }
-                val shownStatus = when {
-                    tunerBlocked && liveApp != null && !fullscreen ->
-                        status + "\nبرای تماشا OK را بزنید (برنامه‌ی تلویزیون باز می‌شود)"
-                    guessed && !fullscreen && status.isNotEmpty() ->
-                        status + "\nحالت آزمایشی: OK را بزنید و با CH+/CH- یا بالا/پایین کانال را پیدا کنید"
-                    else -> status
-                }
-                val chName = if (cur?.passthrough == false)
-                    channels.getOrNull(chIdx)?.let { "${it.number}  ${it.name}" }.orEmpty() else ""
-                Box(
-                    Modifier.fillMaxSize().then(if (fullscreen) Modifier else Modifier.clip(RoundedCornerShape(24.u)))
-                ) {
-                    LiveOverlay(cur?.label ?: "—", chName, shownStatus, !fullscreen || overlayShown, fullscreen, tileFocused)
-                }
-                if (!fullscreen && tileFocused) {
-                    Box(Modifier.fillMaxSize().border(4.u, Color.White, RoundedCornerShape(24.u)))
-                }
-            }
-        }
+            Modifier.size(40.u).clip(RoundedCornerShape(11.u))
+                .then(if (dk) Modifier.border(1.u, Color.White, RoundedCornerShape(11.u)) else Modifier.background(Brush.linearGradient(listOf(Color(0xFF2F80ED), Color(0xFF56CCF2))))),
+            contentAlignment = Alignment.Center
+        ) { T("\u200EG+\u200E", 16, Color.White, FontWeight.Bold) }
+        NavBtn(R.drawable.ic_search, R.drawable.ic_search_o, false, onSearch)
+        NavBtn(R.drawable.ic_settings, R.drawable.ic_settings_o, false, onSettings)
+        NavBtn(R.drawable.ic_home, R.drawable.ic_home_o, true, onHome)
+        Spacer(Modifier.weight(1f))
+        NavBtn(R.drawable.ic_menu, R.drawable.ic_menu_o, false, onMenu)
+    }
+}
 
-        if (fullscreen) {
-            val fr = remember { FocusRequester() }
-            Box(
-                Modifier.fillMaxSize()
-                    .onKeyEvent { ev ->
-                        val code = ev.nativeKeyEvent.keyCode
-                        val mine = !showPicker && code in listOf(
-                            AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER, AKey.KEYCODE_MENU,
-                            AKey.KEYCODE_CHANNEL_UP, AKey.KEYCODE_CHANNEL_DOWN,
-                            AKey.KEYCODE_DPAD_UP, AKey.KEYCODE_DPAD_DOWN, AKey.KEYCODE_DPAD_LEFT, AKey.KEYCODE_DPAD_RIGHT
-                        )
-                        if (mine && ev.type == KeyEventType.KeyDown) {
-                            when (code) {
-                                AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER, AKey.KEYCODE_MENU -> showPicker = true
-                                AKey.KEYCODE_CHANNEL_UP, AKey.KEYCODE_DPAD_UP -> changeChannel(1)
-                                AKey.KEYCODE_CHANNEL_DOWN, AKey.KEYCODE_DPAD_DOWN -> changeChannel(-1)
-                                AKey.KEYCODE_DPAD_RIGHT -> changeChannel(10)
-                                AKey.KEYCODE_DPAD_LEFT -> changeChannel(-10)
-                                else -> ping++
-                            }
-                        }
-                        mine
-                    }
-                    .focusRequester(fr)
-                    .focusable()
-            )
-            LaunchedEffect(showPicker) {
-                if (!showPicker) { delay(60); runCatching { fr.requestFocus() } }
+@Composable
+private fun Hero(wo: Float, playing: Boolean) {
+    val ctx = LocalContext.current
+    val rawId = remember { findRes(ctx, "raw", listOf("loop")) }
+    Box(
+        Modifier.fillMaxWidth().height(200.u)
+            .graphicsLayer { alpha = wo; compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to Color.Black, 0.62f to Color.Black, 0.72f to Color.Black.copy(0.82f),
+                        0.83f to Color.Black.copy(0.52f), 0.93f to Color.Black.copy(0.2f), 1f to Color.Transparent
+                    ),
+                    blendMode = BlendMode.DstIn
+                )
             }
-        }
-        if (showWalls) {
-            WallpaperPicker(walls, wallName ?: "bg") { n ->
-                wallName = n
-                prefs.edit().putString("wallpaper", n).apply()
-            }
-        }
-        if (showPicker) {
-            InputPicker(inputs, inputId, onOpenLive = liveApp?.let { app -> { showPicker = false; launchApp(ctx, app) } }) { selectInput(it); showPicker = false }
+    ) {
+        if (rawId != 0) {
+            AndroidView(factory = { LoopView(it, rawId) }, modifier = Modifier.fillMaxSize(), update = { v -> v.setPlaying(playing) })
+        } else {
+            DefaultLoopScene(Modifier.fillMaxSize())
         }
     }
 }
 
-// ───────────── پس‌زمینه ─────────────
 @Composable
 private fun Background(bgId: Int) {
     val ctx = LocalContext.current
     val bmp = remember(bgId) { if (bgId != 0) loadScaled(ctx, bgId, 1920) else null }
-    if (bmp != null) {
-        Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-    } else {
-        Box(
-            Modifier.fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color(0xFF86B6E8), Color(0xFFCFE3F6), Color(0xFFA9C8E6), Color(0xFF7FA3C7))))
-                .drawBehind {
-                    val c = Offset(size.width * 0.7f, size.height * 0.2f)
-                    drawCircle(
-                        Brush.radialGradient(listOf(Color.White.copy(0.55f), Color.Transparent), center = c, radius = size.width * 0.45f),
-                        radius = size.width * 0.45f, center = c
-                    )
-                }
-        )
-    }
+    if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    else Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF86B6E8), Color(0xFFCFE3F6)))))
 }
 
-// ───────────── صفحه‌ی اصلی ─────────────
 @Composable
-private fun HomeScreen(
-    now: Date, online: Boolean, weather: Weather?, inputs: List<TvInput>, inputId: String?,
-    popular: List<AppEntry>, logoId: Int, tileFr: FocusRequester, resumed: Boolean,
-    onPickInput: () -> Unit, onTileBounds: (Rect) -> Unit, onTileFocus: (Boolean) -> Unit,
-    onFullscreen: () -> Unit, onApps: () -> Unit, onSettings: () -> Unit, onSearch: () -> Unit,
-    onWallpaper: () -> Unit,
-    onLaunch: (AppEntry) -> Unit
-) {
-    val longPressed = remember { mutableStateOf(false) }
-    val tileHasFocus = remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().padding(horizontal = 40.u, vertical = 20.u)) {
-        TopBar(now, online, logoId, onSearch, onWallpaper, onSettings)
-        VS(14)
-        Row(Modifier.fillMaxWidth().height(431.u)) {
-            Sidebar(Modifier.width(180.u).fillMaxHeight(), onFullscreen, onApps, onSettings)
-            HS(24)
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                Box(
-                    Modifier.weight(1f).fillMaxWidth()
-                        .onGloballyPositioned { onTileBounds(it.boundsInRoot()) }
-                        .onPreviewKeyEvent { ev ->
-                            val code = ev.nativeKeyEvent.keyCode
-                            val center = code == AKey.KEYCODE_DPAD_CENTER || code == AKey.KEYCODE_ENTER
-                            when {
-                                code == AKey.KEYCODE_MENU && ev.type == KeyEventType.KeyDown -> { onPickInput(); true }
-                                center && ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount > 0 -> {
-                                    if (!longPressed.value) { longPressed.value = true; onPickInput() }
-                                    true
-                                }
-                                center && ev.type == KeyEventType.KeyUp && longPressed.value -> { longPressed.value = false; true }
-                                else -> false
-                            }
-                        }
-                        .focusRequester(tileFr)
-                        .onFocusChanged { onTileFocus(it.isFocused); tileHasFocus.value = it.isFocused }
-                        .tap(onFullscreen)
-                ) {
-                    if (!LIVE_PREVIEW) LoopTile(resumed, tileHasFocus.value, Modifier.fillMaxSize())
-                }
-            }
-            HS(24)
-            WeatherCard(Modifier.width(280.u).fillMaxHeight(), weather)
+private fun WeatherBar(w: Weather?) {
+    if (w == null) { T("در حال دریافت وضعیت هوا…", 14, Color.White, shadow = true); return }
+    val (icon, desc) = wmo(w.code)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        T(icon, 40); HS(12)
+        Column {
+            T("${Fa.n(w.temp)}°", 34, Color.White, FontWeight.Medium, shadow = true)
+            T("$desc · ساری", 13, Color.White, shadow = true)
         }
-        VS(14)
-        T("برنامه‌های محبوب", 16, weight = FontWeight.Medium)
-        VS(8)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(26.u)) {
-            popular.forEach { a -> AppTile(a, Modifier.width(96.u)) { onLaunch(a) } }
-            FocusCard(Modifier.width(96.u).height(100.u), 18, onApps) {
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    T("＋", 32); T("بیشتر", 12)
+        HS(22)
+        Box(Modifier.width(1.u).height(54.u).background(Color.White.copy(0.35f)))
+        HS(22)
+        Row(horizontalArrangement = Arrangement.spacedBy(20.u)) {
+            w.days.forEach { d ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    T(d.label, 12, Color.White, shadow = true)
+                    T(wmo(d.code).first, 22)
+                    T("${Fa.n(d.temp)}°", 12, Color.White, shadow = true)
                 }
             }
         }
@@ -580,137 +287,21 @@ private fun HomeScreen(
 }
 
 @Composable
-private fun TopBar(now: Date, online: Boolean, logoId: Int, onSearch: () -> Unit, onWallpaper: () -> Unit, onSettings: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(60.u), verticalAlignment = Alignment.CenterVertically) {
-        if (logoId != 0) {
-            Image(painterResource(logoId), null, Modifier.height(46.u))
-        } else {
-            Box(
-                Modifier.size(46.u).clip(RoundedCornerShape(12.u))
-                    .background(Brush.linearGradient(listOf(Color(0xFF2F80ED), Color(0xFF56CCF2)))),
-                contentAlignment = Alignment.Center
-            ) { T("\u200EG+\u200E", 20, Color.White, FontWeight.Bold) }
-            HS(10)
-            T("G Plus", 24, Ink, FontWeight.Bold)
-        }
-        HS(32)
-        FocusCard(Modifier.width(470.u).height(46.u), 23, onSearch) {
-            Row(Modifier.fillMaxSize().padding(horizontal = 16.u), verticalAlignment = Alignment.CenterVertically) {
-                Ico(R.drawable.ic_search, 20, Ink.copy(0.75f)); HS(10)
-                T("جستجوی برنامه‌ها، فیلم‌ها و بازی‌ها…", 14, Ink.copy(0.75f))
-            }
-        }
+private fun TopRow(now: Date, online: Boolean, weather: Weather?, onSettings: () -> Unit) {
+    val dk = LocalDk.current
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        WeatherBar(weather)
         Spacer(Modifier.weight(1f))
-        Ico(R.drawable.ic_wifi, 30, Ink, Modifier.alpha(if (online) 1f else 0.3f))
+        Ico(if (dk) R.drawable.ic_wifi_o else R.drawable.ic_wifi, 28, Color.White, Modifier.alpha(if (online) 1f else 0.35f))
         HS(16)
-        FocusCard(Modifier.size(44.u), 22, onWallpaper) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Ico(R.drawable.ic_wallpaper, 24, Ink) }
-        }
-        HS(12)
-        FocusCard(Modifier.size(44.u), 22, onSettings) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Ico(R.drawable.ic_settings, 26, Ink) }
+        FocusCard(Modifier.size(40.u), 20, onSettings) {
+            Ico(if (dk) R.drawable.ic_settings_o else R.drawable.ic_settings, 22, Color.White, Modifier.align(Alignment.Center))
         }
         HS(18)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            T(Fa.time(now), 26, Ink, FontWeight.Medium)
-            T(Fa.date(now), 12)
+            T(Fa.time(now), 24, Color.White, FontWeight.Medium, shadow = true)
+            T(Fa.date(now), 11, Color.White, shadow = true)
         }
-    }
-}
-
-@Composable
-private fun Sidebar(modifier: Modifier, onLive: () -> Unit, onApps: () -> Unit, onSettings: () -> Unit) {
-    Column(modifier.glass(24, 0.22f).padding(10.u), verticalArrangement = Arrangement.spacedBy(8.u)) {
-        SideItem(R.drawable.ic_home, "خانه", true) {}
-        SideItem(R.drawable.ic_tv, "تلویزیون زنده", false, onLive)
-        SideItem(R.drawable.ic_apps, "برنامه‌ها", false, onApps)
-        SideItem(R.drawable.ic_settings, "تنظیمات", false, onSettings)
-    }
-}
-
-@Composable
-private fun SideItem(icon: Int, text: String, selected: Boolean, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(16.u)
-    Row(
-        Modifier.fillMaxWidth().height(60.u).clip(shape)
-            .then(
-                if (selected) Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF3D8BFF), Color(0xFF7FBDFF))))
-                else Modifier.background(Color.White.copy(if (focused) (if (LocalDark.current) 0.25f else 0.5f) else 0f))
-            )
-            .then(if (focused) Modifier.border(3.u, Color.White, shape) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
-            .tap(onClick)
-            .padding(horizontal = 14.u),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Ico(icon, 26, if (selected) Color.White else Ink); HS(12)
-        T(text, 16, if (selected) Color.White else Ink, if (selected) FontWeight.Medium else FontWeight.Normal)
-    }
-}
-
-@Composable
-private fun InputChips(inputs: List<TvInput>, selected: String?, onPick: (String) -> Unit) {
-    LazyRow(Modifier.fillMaxWidth().height(34.u), horizontalArrangement = Arrangement.spacedBy(8.u)) {
-        items(inputs, key = { it.id }) { inp ->
-            val sel = inp.id == selected
-            var focused by remember { mutableStateOf(false) }
-            val shape = RoundedCornerShape(17.u)
-            Box(
-                Modifier.height(34.u).clip(shape)
-                    .background(if (sel) Color(0xFF3D8BFF) else Color.White.copy(0.4f))
-                    .then(if (focused) Modifier.border(3.u, Color.White, shape) else Modifier)
-                    .onFocusChanged { focused = it.isFocused }
-                    .tap { onPick(inp.id) }
-                    .padding(horizontal = 14.u),
-                contentAlignment = Alignment.Center
-            ) { T(inp.label, 13, if (sel) Color.White else Ink, FontWeight.Medium) }
-        }
-    }
-}
-
-@Composable
-private fun WeatherCard(modifier: Modifier, w: Weather?) {
-    val ctx = LocalContext.current
-    val wid = remember { findRes(ctx, "drawable", WEATHER_NAMES) }
-    val wbmp = remember(wid) { if (wid != 0) loadScaled(ctx, wid, 800) else null }
-    Box(modifier.glass(24, 0.26f)) {
-    if (wbmp != null) {
-        Image(wbmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Box(Modifier.fillMaxSize().background(if (isDarkRes(ctx, wid)) Color.Black.copy(0.25f) else Color.White.copy(0.3f)))
-    }
-    val wDark = remember(wid) { isDarkRes(ctx, wid) }
-    CompositionLocalProvider(LocalDark provides (if (wbmp != null) wDark else LocalDark.current)) {
-    Column(Modifier.fillMaxSize().padding(20.u)) {
-        T("📍 ساری، ایران", 16)
-        VS(14)
-        if (w == null) {
-            T("در حال دریافت وضعیت هوا…", 14)
-        } else {
-            val (icon, desc) = wmo(w.code)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                T(icon, 54); HS(14)
-                Column {
-                    T("${Fa.n(w.temp)}°", 44, Ink, FontWeight.Medium)
-                    T(desc, 16)
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.fillMaxWidth().height(1.u).background(Color.White.copy(0.55f)))
-            VS(10)
-            Row(Modifier.fillMaxWidth()) {
-                w.days.forEach { d ->
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        T(d.label, 11); VS(6)
-                        T(wmo(d.code).first, 20); VS(6)
-                        T("${Fa.n(d.temp)}°", 13)
-                    }
-                }
-            }
-            VS(6)
-        }
-    }
-    }
     }
 }
 
@@ -732,132 +323,286 @@ private fun AppTile(a: AppEntry, modifier: Modifier, badge: Boolean = false, onC
 }
 
 @Composable
-private fun AppsScreen(
-    apps: List<AppEntry>, pinned: List<String>,
-    onToggle: (String) -> Unit, onReset: () -> Unit, onLaunch: (AppEntry) -> Unit
+private fun RecentCard(a: AppEntry, onClick: () -> Unit) =
+    FocusCard(Modifier.width(200.u).height(104.u), 14, onClick) {
+        Image(a.icon, null, Modifier.align(Alignment.TopStart).padding(12.u).size(44.u).clip(RoundedCornerShape(11.u)))
+        Box(Modifier.align(Alignment.BottomStart).padding(12.u)) { T(a.label, 13) }
+    }
+
+@Composable
+private fun ColumnScope.HomeBody(
+    fr: FocusRequester, openLive: () -> Unit, onApps: () -> Unit,
+    recentApps: List<AppEntry>, popular: List<AppEntry>, onLaunch: (AppEntry) -> Unit
 ) {
-    var edit by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().padding(horizontal = 40.u, vertical = 28.u)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            T("همه‌ی برنامه‌ها", 26, weight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            if (edit) {
-                FocusCard(Modifier.height(44.u).width(150.u), 22, onReset) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("برگشت به پیش‌فرض", 13) }
-                }
-                HS(12)
-            }
-            FocusCard(Modifier.height(44.u).width(if (edit) 120.u else 260.u), 22, { edit = !edit }) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    T(if (edit) "پایان" else "انتخاب برنامه‌های محبوب", 14, Ink, FontWeight.Medium)
-                }
-            }
-        }
-        if (edit) {
-            VS(8)
-            T("روی هر برنامه بزنید تا به صفحه‌ی اصلی اضافه یا حذف شود (حداکثر ۹ برنامه). ترتیب نمایش همان ترتیب انتخاب شماست.", 13, Ink.copy(0.85f), maxLines = 2)
-        }
-        VS(14)
-        LazyVerticalGrid(
-            GridCells.Fixed(6),
-            horizontalArrangement = Arrangement.spacedBy(14.u),
-            verticalArrangement = Arrangement.spacedBy(14.u),
-            contentPadding = PaddingValues(8.u)
-        ) {
-            items(apps, key = { it.pkg }) { a ->
-                AppTile(a, Modifier.fillMaxWidth(), badge = edit && a.pkg in pinned) {
-                    if (edit) onToggle(a.pkg) else onLaunch(a)
-                }
+    Column {
+        T("تلویزیون زنده", 38, Color.White, FontWeight.Bold, shadow = true)
+        T("برای تماشای شبکه‌ها OK را بزنید", 14, Color.White.copy(0.92f), shadow = true)
+        VS(10)
+        Pill("▶ تماشا", true, fr) { openLive() }
+    }
+    VS(18)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.u)) {
+        Pill("برای شما", true) { }
+        Pill("تلویزیون زنده", false) { openLive() }
+        Pill("برنامه‌ها", false) { onApps() }
+    }
+    VS(22)
+    T("اخیراً باز شده", 15, weight = FontWeight.Medium); VS(8)
+    Row(horizontalArrangement = Arrangement.spacedBy(16.u)) { recentApps.forEach { a -> RecentCard(a) { onLaunch(a) } } }
+    VS(16)
+    T("برنامه‌های محبوب", 15, weight = FontWeight.Medium); VS(8)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.u)) {
+        popular.forEach { a -> AppTile(a, Modifier.width(96.u)) { onLaunch(a) } }
+        FocusCard(Modifier.width(96.u).height(100.u), 18, onApps) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                T("＋", 30); T("بیشتر", 12)
             }
         }
     }
 }
 
-// ───────────── روی ویدیو ─────────────
 @Composable
-private fun LiveOverlay(inputLabel: String, channel: String, status: String, chrome: Boolean, fullscreen: Boolean, hint: Boolean) {
-    val dark = Color(0x99000000)
-    Box(Modifier.fillMaxSize()) {
-        if (chrome) {
-            Row(
-                Modifier.align(Alignment.TopStart).padding(14.u).clip(RoundedCornerShape(10.u)).background(dark)
-                    .padding(horizontal = 10.u, vertical = 5.u),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.size(9.u).clip(CircleShape).background(Color(0xFFFF3B30)))
-                HS(7); T("تلویزیون زنده", 13, Color.White)
-            }
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(14.u).clip(RoundedCornerShape(10.u)).background(dark)
-                    .padding(horizontal = 10.u, vertical = 5.u)
-            ) { T(inputLabel, 13, Color.White) }
-            Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
-                    .padding(horizontal = 18.u, vertical = 12.u)
-            ) {
-                Column {
-                    T(if (channel.isNotEmpty()) channel else inputLabel, if (fullscreen) 22 else 17, Color.White, FontWeight.Bold)
-                    if (hint && !fullscreen) T("OK: تمام‌صفحه   •   OK را نگه دارید: انتخاب ورودی", 11, Color.White.copy(0.85f))
-                    if (fullscreen) T("OK: انتخاب ورودی   •   بالا/پایین یا CH: کانال بعدی/قبلی   •   چپ/راست: ۱۰ کانال   •   Back: بازگشت", 12, Color.White.copy(0.8f))
-                }
-            }
-        }
-        if (status.isNotEmpty()) {
-            Box(
-                Modifier.align(Alignment.Center).padding(24.u).clip(RoundedCornerShape(14.u)).background(Color(0xCC000000))
-                    .padding(horizontal = 18.u, vertical = 12.u)
-            ) { T(status, 15, Color.White, align = TextAlign.Center, maxLines = 3) }
+private fun ColumnScope.AppsBody(
+    apps: List<AppEntry>, pinned: List<String>, edit: Boolean, onEdit: (Boolean) -> Unit,
+    onReset: () -> Unit, onToggle: (String) -> Unit, onLaunch: (AppEntry) -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        T("همه‌ی برنامه‌ها", 24, weight = FontWeight.Bold)
+        Spacer(Modifier.weight(1f))
+        if (edit) { Pill("برگشت به پیش‌فرض", false) { onReset() }; HS(10) }
+        Pill(if (edit) "پایان" else "انتخاب برنامه‌های محبوب", edit) { onEdit(!edit) }
+    }
+    if (edit) { VS(6); T("روی هر برنامه بزنید تا به صفحه‌ی اصلی اضافه یا حذف شود (حداکثر ۹).", 13, maxLines = 2) }
+    VS(12)
+    LazyVerticalGrid(
+        GridCells.Fixed(8), Modifier.weight(1f),
+        horizontalArrangement = Arrangement.spacedBy(14.u), verticalArrangement = Arrangement.spacedBy(14.u),
+        contentPadding = PaddingValues(6.u)
+    ) {
+        items(apps, key = { it.pkg }) { a ->
+            AppTile(a, Modifier.fillMaxWidth(), badge = edit && a.pkg in pinned) { if (edit) onToggle(a.pkg) else onLaunch(a) }
         }
     }
 }
 
 @Composable
-private fun InputPicker(inputs: List<TvInput>, selected: String?, onOpenLive: (() -> Unit)? = null, onPick: (String) -> Unit) {
+private fun Opt(text: String, modifier: Modifier = Modifier, selected: Boolean = false, fr: FocusRequester? = null, onClick: () -> Unit) {
+    val dk = LocalDk.current
+    var f by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.u)
+    Box(
+        modifier.clip(shape)
+            .background(if (selected && !dk) Color(0xFF3D8BFF) else Color.White.copy(0.1f))
+            .then(if (fr != null) Modifier.focusRequester(fr) else Modifier)
+            .border(if (f) 2.u else 1.u, if (f || (selected && dk)) Color.White else Color.White.copy(0.25f), shape)
+            .onFocusChanged { f = it.isFocused }.tap(onClick).padding(horizontal = 14.u, vertical = 11.u),
+        contentAlignment = Alignment.CenterStart
+    ) { T(text, 14, Color.White) }
+}
+
+@Composable
+private fun Thumb(id: Int, sel: Boolean, onClick: () -> Unit) {
+    val ctx = LocalContext.current
+    val bmp = remember(id) { if (id != 0) loadScaled(ctx, id, 320) else null }
+    var f by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.u)
+    Box(
+        Modifier.width(100.u).height(56.u).clip(shape)
+            .background(Brush.verticalGradient(listOf(Color(0xFF86B6E8), Color(0xFFCFE3F6))))
+            .border(if (f) 3.u else 2.u, if (f) Color.White else if (sel) Color(0xFF3D8BFF) else Color.Transparent, shape)
+            .onFocusChanged { f = it.isFocused }.tap(onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else T("ساده", 12, Color(0xFF1F3A5F))
+    }
+}
+
+@Composable
+private fun Drawer(
+    dk: Boolean, setDk: (Boolean) -> Unit, walls: List<Pair<String, Int>>, wallName: String, onWall: (String) -> Unit,
+    wo: Int, onWo: (Int) -> Unit, onEdit: () -> Unit, onSettings: () -> Unit
+) {
     val fr = remember { FocusRequester() }
-    val firstId = selected ?: inputs.firstOrNull()?.id
-    LaunchedEffect(Unit) { delay(80); runCatching { fr.requestFocus() } }
-    Box(Modifier.fillMaxSize().background(Color(0x66000000))) {
+    LaunchedEffect(Unit) { delay(120); runCatching { fr.requestFocus() } }
+    val entries = listOf("none" to 0) + walls
+    val cur = if (entries.any { it.first == wallName }) wallName else (walls.firstOrNull()?.first ?: "none")
+    val shape = RoundedCornerShape(26.u)
+    Box(Modifier.fillMaxSize()) {
         Column(
-            Modifier.align(Alignment.CenterStart).padding(40.u).width(320.u)
-                .clip(RoundedCornerShape(24.u)).background(Color(0xEE16324F)).padding(18.u),
+            Modifier.align(Alignment.CenterStart).padding(start = 104.u, top = 18.u, bottom = 18.u).width(380.u).fillMaxHeight()
+                .clip(shape).background(if (dk) Color.Black else Color(0xEB0C182C))
+                .border(1.u, Color.White.copy(if (dk) 0.3f else 0.15f), shape).padding(22.u),
             verticalArrangement = Arrangement.spacedBy(8.u)
         ) {
-            T("انتخاب ورودی", 18, Color.White, FontWeight.Bold)
-            inputs.forEach { inp ->
-                val sel = inp.id == selected
-                var focused by remember(inp.id) { mutableStateOf(false) }
-                val shape = RoundedCornerShape(14.u)
-                Box(
-                    Modifier.fillMaxWidth().height(48.u).clip(shape)
-                        .background(if (sel) Color(0xFF3D8BFF) else Color.White.copy(if (focused) 0.25f else 0.08f))
-                        .then(if (focused) Modifier.border(3.u, Color.White, shape) else Modifier)
-                        .then(if (inp.id == firstId) Modifier.focusRequester(fr) else Modifier)
-                        .onFocusChanged { focused = it.isFocused }
-                        .tap { onPick(inp.id) }
-                        .padding(horizontal = 16.u),
-                    contentAlignment = Alignment.CenterStart
-                ) { T(inp.label, 16, Color.White, if (sel) FontWeight.Bold else FontWeight.Normal) }
+            T("تنظیمات بیشتر و شخصی‌سازی", 18, Color.White, FontWeight.Bold)
+            T("تم دستگاه", 13, Color.White.copy(0.7f))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.u)) {
+                Opt("روشن", Modifier.weight(1f), !dk, fr) { setDk(false) }
+                Opt("تیره", Modifier.weight(1f), dk) { setDk(true) }
             }
-            if (onOpenLive != null) {
-                var f2 by remember { mutableStateOf(false) }
-                val shape2 = RoundedCornerShape(14.u)
-                Box(
-                    Modifier.fillMaxWidth().height(48.u).clip(shape2)
-                        .background(Color.White.copy(if (f2) 0.25f else 0.08f))
-                        .then(if (f2) Modifier.border(3.u, Color.White, shape2) else Modifier)
-                        .onFocusChanged { f2 = it.isFocused }
-                        .tap(onOpenLive)
-                        .padding(horizontal = 16.u),
-                    contentAlignment = Alignment.CenterStart
-                ) { T("باز کردن برنامه‌ی Live TV دستگاه", 14, Color.White) }
+            T("پس‌زمینه", 13, Color.White.copy(0.7f))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.u), contentPadding = PaddingValues(4.u)) {
+                items(entries, key = { it.first }) { (name, id) -> Thumb(id, name == cur) { onWall(name) } }
+            }
+            T("شفافیت پس‌زمینه‌ی آب‌وهوا (برای هر تم جدا)", 13, Color.White.copy(0.7f))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.u), verticalAlignment = Alignment.CenterVertically) {
+                Opt("−", Modifier.weight(1f)) { onWo(-10) }
+                T("${Fa.n(wo)}٪", 16, Color.White, align = TextAlign.Center, modifier = Modifier.weight(1f))
+                Opt("+", Modifier.weight(1f)) { onWo(10) }
+            }
+            T("برنامه‌ها", 13, Color.White.copy(0.7f))
+            Opt("انتخاب برنامه‌های محبوب", Modifier.fillMaxWidth(), onClick = onEdit)
+            Opt("تنظیمات سیستم", Modifier.fillMaxWidth(), onClick = onSettings)
+        }
+    }
+}
+
+// ───────────── ریشه ─────────────
+@Composable
+fun LauncherApp(resumed: Boolean, homeSignal: Int, reloadKey: Int) {
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("gplus", Context.MODE_PRIVATE) }
+    val font = remember { loadFont(ctx) }
+    var dk by remember { mutableStateOf(prefs.getBoolean("dark", false)) }
+    var wallDark by remember { mutableStateOf(false) }
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl, LocalFont provides font,
+        LocalDk provides dk, LocalWhite provides (dk || wallDark)
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            CompositionLocalProvider(LocalU provides maxWidth.value / 1280f) {
+                Launcher(resumed, homeSignal, prefs, dk, { dk = it; prefs.edit().putBoolean("dark", it).apply() }, { wallDark = it })
             }
         }
     }
 }
 
+@Composable
+private fun Launcher(
+    resumed: Boolean, homeSignal: Int, prefs: SharedPreferences, dk: Boolean,
+    setDk: (Boolean) -> Unit, onWallDark: (Boolean) -> Unit
+) {
+    val ctx = LocalContext.current
+    var tab by remember { mutableIntStateOf(0) }
+    var drawer by remember { mutableStateOf(false) }
+    var edit by remember { mutableStateOf(false) }
+    var apps by remember { mutableStateOf(emptyList<AppEntry>()) }
+    var appsKey by remember { mutableIntStateOf(0) }
+    var weather by remember { mutableStateOf<Weather?>(null) }
+    var now by remember { mutableStateOf(Date()) }
+    var online by remember { mutableStateOf(true) }
+    var pinned by remember { mutableStateOf<List<String>?>(prefs.getString("pinned", null)?.split(",")?.filter { it.isNotBlank() }) }
+    var recent by remember { mutableStateOf((prefs.getString("recent", "") ?: "").split(",").filter { it.isNotBlank() }) }
+    var wallName by remember { mutableStateOf<String?>(prefs.getString("wallpaper", null)) }
+    var woL by remember { mutableIntStateOf(prefs.getInt("wo_light", 100)) }
+    var woD by remember { mutableIntStateOf(prefs.getInt("wo_dark", 6)) }
+    val fr = remember { FocusRequester() }
 
-// ───────────── فونت و تصاویر ─────────────
+    LaunchedEffect(appsKey) { apps = withContext(Dispatchers.IO) { loadApps(ctx) } }
+    DisposableEffect(Unit) {
+        val r = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { appsKey++ } }
+        val f = IntentFilter().apply { addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED); addDataScheme("package") }
+        ctx.registerReceiver(r, f)
+        onDispose { ctx.unregisterReceiver(r) }
+    }
+    LaunchedEffect(Unit) {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        while (true) { now = Date(); online = cm.activeNetworkInfo?.isConnected == true; delay(10_000) }
+    }
+    LaunchedEffect(Unit) {
+        while (true) { fetchWeather()?.let { weather = it }; delay(if (weather == null) 60_000L else 30 * 60_000L) }
+    }
+    LaunchedEffect(homeSignal) { if (homeSignal > 0) { tab = 0; drawer = false; edit = false } }
+    LaunchedEffect(tab, drawer) { if (tab == 0 && !drawer) { delay(200); runCatching { fr.requestFocus() } } }
+    BackHandler(enabled = drawer || edit || tab != 0) {
+        when { drawer -> drawer = false; edit -> edit = false; else -> tab = 0 }
+    }
+
+    val popular = remember(apps, pinned) {
+        val by = apps.associateBy { it.pkg }
+        val saved = pinned
+        if (saved != null) saved.mapNotNull { by[it] }.take(9)
+        else {
+            val p = PINNED.mapNotNull { by[it] }.distinctBy { it.pkg }
+            (p + apps.filter { a -> p.none { it.pkg == a.pkg } }).take(9)
+        }
+    }
+    val recentApps = remember(apps, recent, popular) {
+        val by = apps.associateBy { it.pkg }
+        val r = recent.mapNotNull { by[it] }
+        (r + popular.filter { p -> r.none { it.pkg == p.pkg } }).take(5)
+    }
+    val liveApp = remember(apps) { findLiveApp(apps) }
+    fun launch(a: AppEntry) {
+        launchApp(ctx, a)
+        val l = (listOf(a.pkg) + recent.filter { it != a.pkg }).take(8)
+        recent = l; prefs.edit().putString("recent", l.joinToString(",")).apply()
+    }
+    fun togglePin(pkg: String) {
+        val cur = (pinned ?: popular.map { it.pkg }).toMutableList()
+        if (!cur.remove(pkg) && cur.size < 9) cur.add(pkg)
+        pinned = cur; prefs.edit().putString("pinned", cur.joinToString(",")).apply()
+    }
+    fun openLive() {
+        if (liveApp != null) launch(liveApp) else Toast.makeText(ctx, "برنامه‌ی تلویزیون پیدا نشد", Toast.LENGTH_SHORT).show()
+    }
+
+    val walls = remember {
+        (listOf("bg") + (1..20).map { "bg_$it" }).mapNotNull { n ->
+            val id = findRes(ctx, "drawable", listOf(n)); if (id != 0) n to id else null
+        }
+    }
+    val bgId = when (wallName) {
+        "none" -> 0
+        else -> walls.firstOrNull { it.first == wallName }?.second ?: walls.firstOrNull { it.first == "bg" }?.second ?: walls.firstOrNull()?.second ?: 0
+    }
+    val darkBg = remember(bgId) { isDarkRes(ctx, bgId) }
+    LaunchedEffect(darkBg) { onWallDark(darkBg) }
+    LaunchedEffect(Unit) {
+        val missing = buildList {
+            if (walls.isEmpty()) add("پس‌زمینه (bg)")
+            if (findRes(ctx, "font", DIPLOMAT_NAMES) == 0) add("فونت (diplomat)")
+        }
+        if (missing.isNotEmpty()) { delay(1500); Toast.makeText(ctx, "داخل برنامه پیدا نشد: " + missing.joinToString("، "), Toast.LENGTH_LONG).show() }
+    }
+
+    val wo = (if (dk) woD else woL)
+    Box(Modifier.fillMaxSize()) {
+        Background(bgId)
+        Hero(wo / 100f, resumed)
+        Box(Modifier.fillMaxWidth().height(200.u).background(Brush.verticalGradient(listOf(Color(0x9E081226), Color.Transparent))))
+        Row(Modifier.fillMaxSize().padding(18.u)) {
+            Sidebar(
+                Modifier.width(64.u).fillMaxHeight(),
+                onSearch = { runCatching { ctx.startActivity(Intent(Intent.ACTION_ASSIST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
+                onSettings = { openSettings(ctx) }, onHome = { tab = 0; edit = false }, onMenu = { drawer = true }
+            )
+            HS(22)
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                TopRow(now, online, weather) { openSettings(ctx) }
+                if (tab == 0) {
+                    VS(78)
+                    HomeBody(fr, { openLive() }, { tab = 1 }, recentApps, popular) { launch(it) }
+                } else {
+                    VS(70)
+                    AppsBody(apps, popular.map { it.pkg }, edit, { edit = it }, { pinned = null; prefs.edit().remove("pinned").apply() }, { togglePin(it) }) { launch(it) }
+                }
+            }
+        }
+        if (drawer) {
+            Drawer(
+                dk, setDk, walls, wallName ?: "bg", { n -> wallName = n; prefs.edit().putString("wallpaper", n).apply() },
+                wo, { d ->
+                    if (dk) { woD = (woD + d).coerceIn(0, 100); prefs.edit().putInt("wo_dark", woD).apply() }
+                    else { woL = (woL + d).coerceIn(0, 100); prefs.edit().putInt("wo_light", woL).apply() }
+                },
+                { drawer = false; tab = 1; edit = true }, { openSettings(ctx) }
+            )
+        }
+    }
+}
+
 /** اگر فایل‌های diplomat.ttf (و اختیاری diplomat_bold.ttf) در res/font باشند استفاده می‌شوند. */
 private fun loadFont(ctx: Context): FontFamily {
     val r = ctx.resources
@@ -894,36 +639,6 @@ private fun loadScaled(ctx: Context, resId: Int, maxW: Int): ImageBitmap? {
         sample *= 2
     }
     return null
-}
-
-// ───────────── انیمیشن لوپ به‌جای پخش زنده ─────────────
-/** اگر فایل res/raw/loop.mp4 باشد همان را بی‌صدا و بی‌نهایت پخش می‌کند، وگرنه صحنه‌ی پیش‌فرض را. */
-@Composable
-private fun LoopTile(playing: Boolean, focused: Boolean, modifier: Modifier) {
-    val ctx = LocalContext.current
-    val rawId = remember { findRes(ctx, "raw", listOf("loop")) }
-    Box(modifier.clip(RoundedCornerShape(24.u))) {
-        if (rawId != 0) {
-            AndroidView(
-                factory = { LoopView(it, rawId) },
-                modifier = Modifier.fillMaxSize(),
-                update = { v -> v.setPlaying(playing) }
-            )
-        } else {
-            DefaultLoopScene(Modifier.fillMaxSize())
-        }
-        Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA000000))))
-                .padding(horizontal = 18.u, vertical = 12.u)
-        ) {
-            Column {
-                T("تلویزیون زنده", 20, Color.White, FontWeight.Bold)
-                if (focused) T("OK: باز کردن برنامه‌ی تلویزیون", 12, Color.White.copy(0.85f))
-            }
-        }
-        if (focused) Box(Modifier.fillMaxSize().border(4.u, Color.White, RoundedCornerShape(24.u)))
-    }
 }
 
 private class LoopView(ctx: Context, private val resId: Int) : TextureView(ctx), TextureView.SurfaceTextureListener {
@@ -1048,51 +763,3 @@ private fun isDarkRes(ctx: Context, resId: Int): Boolean {
     }.getOrDefault(false)
 }
 
-@Composable
-private fun WallpaperPicker(walls: List<Pair<String, Int>>, selected: String, onPick: (String) -> Unit) {
-    val ctx = LocalContext.current
-    val fr = remember { FocusRequester() }
-    val entries = listOf("none" to 0) + walls
-    val cur = if (entries.any { it.first == selected }) selected else (walls.firstOrNull()?.first ?: "none")
-    LaunchedEffect(Unit) { delay(120); runCatching { fr.requestFocus() } }
-    Box(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 40.u, vertical = 28.u)
-                .clip(RoundedCornerShape(24.u)).background(Color(0xDD101C2E)).padding(18.u)
-        ) {
-            T("انتخاب پس‌زمینه  (OK: انتخاب   •   Back: بستن)", 16, Color.White, FontWeight.Bold)
-            VS(12)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.u), contentPadding = PaddingValues(6.u)) {
-                items(entries, key = { it.first }) { (name, id) ->
-                    val bmp = remember(id) { if (id != 0) loadScaled(ctx, id, 480) else null }
-                    var focused by remember(name) { mutableStateOf(false) }
-                    val shape = RoundedCornerShape(14.u)
-                    Box(
-                        Modifier.width(200.u).height(112.u).clip(shape)
-                            .background(Brush.verticalGradient(listOf(Color(0xFF86B6E8), Color(0xFFCFE3F6))))
-                            .then(if (name == cur) Modifier.focusRequester(fr) else Modifier)
-                            .border(
-                                if (focused) 4.u else if (name == cur) 3.u else 1.u,
-                                if (focused) Color.White else if (name == cur) Color(0xFF3D8BFF) else Color.White.copy(0.4f),
-                                shape
-                            )
-                            .onFocusChanged { focused = it.isFocused }
-                            .tap { onPick(name) }
-                    ) {
-                        if (bmp != null) {
-                            Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        } else {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("ساده", 14, Color(0xFF1F3A5F)) }
-                        }
-                        if (name == cur) {
-                            Box(
-                                Modifier.align(Alignment.TopStart).padding(6.u).size(22.u).clip(CircleShape).background(Color(0xFF3D8BFF)),
-                                contentAlignment = Alignment.Center
-                            ) { T("✓", 14, Color.White, FontWeight.Bold) }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
